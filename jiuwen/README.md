@@ -106,8 +106,14 @@ Then go to step 6.
 
 ### Option B: build it (about 2-4 hours, mostly downloads inside the VM)
 
-1. Download the Windows 11 Enterprise **Evaluation** ISO (English, x64, ~6 GB) from Microsoft's
-   Evaluation Center and save it as e.g. `D:\waa-data\setup.iso`. Make an empty `D:\waa-data\storage`.
+1. Download the Windows 11 Enterprise **Evaluation** ISO (English, x64, ~8 GB) and save it as e.g.
+   `D:\waa-data\setup.iso`. Make an empty `D:\waa-data\storage`. The Evaluation Center page's
+   "64-bit edition (en-US)" link is a plain redirect to Microsoft's download server, so no form is needed:
+   ```
+   curl -L --retry 10 -C - -o D:\waa-data\setup.iso "https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us"
+   ```
+   (Checked Dec 2026; if the link ID changes, take the new one from
+   https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise.)
 2. Start the preparation (one line; on Linux the same with Linux paths):
    ```
    docker run -d --rm --name winarena-prep -p 8006:8006 --privileged -e RAM_SIZE=8G -e CPU_CORES=8 --mount type=bind,source=D:\waa-data\setup.iso,target=/custom.iso -v D:\waa-data\storage:/storage --cap-add NET_ADMIN --stop-timeout 120 --entrypoint /bin/bash windowsarena/winarena:latest -c "./entry.sh --prepare-image true --start-client false"
@@ -119,14 +125,29 @@ Then go to step 6.
    console marked "Not Responding" during a download is normal.
 4. **Two things in WAA's setup were broken in Dec 2026; fix them inside the VM before the server
    starts.** Open a command prompt in the VM (Win+R, `cmd`) once the Install console has closed:
-   - **LibreOffice** fails ("Failed to download LibreOffice": 24.8.2 is gone from the stable mirrors).
-     Install the same version from the archive:
+   - **LibreOffice** fails ("Failed to download LibreOffice": 24.8.2 is gone from the stable mirrors,
+     and the other mirrors return 404 too). Install the same version from the archive. The archive
+     throttles each connection (~80 KB/s, so the 363 MB MSI takes an hour; one such in-VM download
+     was rejected by `msiexec` with error 1620), so download it **on the host** in parallel ranges,
+     check it, and hand it to the VM through the container's share (`/data` in the container is
+     `\\host.lan\Data` in the VM). On the host (bash; Git Bash on Windows):
      ```
-     curl.exe -L -C - --retry 20 --retry-all-errors -o C:\lo.msi https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.2.1/win/x86_64/LibreOffice_24.8.2.1_Win_x86-64.msi
+     U=https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.2.1/win/x86_64/LibreOffice_24.8.2.1_Win_x86-64.msi
+     S=363298816; N=16; C=$(( (S+N-1)/N ))
+     for i in $(seq 0 $((N-1))); do a=$((i*C)); b=$((a+C-1)); [ $b -ge $S ] && b=$((S-1))
+       curl -sSL --retry 20 --retry-all-errors -r $a-$b -o lo.part$(printf %02d $i) "$U" & done; wait
+     cat lo.part* > lo.msi && rm lo.part*
+     sha256sum lo.msi   # must be 8c4670cb43b5385bed7d97e1ccde55bf1fc3cf83ac15c41da8d87fd09a2f377a
+     MSYS_NO_PATHCONV=1 docker cp lo.msi winarena-prep:/data/lo.msi
+     ```
+     Then in the VM:
+     ```
+     copy \\host.lan\Data\lo.msi C:\lo.msi
      msiexec /i C:\lo.msi /qn /norestart ALLUSERS=1 CREATEDESKTOPLINK=0 RebootYesNo=No
      ```
      `msiexec` returns at once; wait until `C:\Program Files\LibreOffice\program\soffice.exe` exists,
-     then `del C:\lo.msi` (the VM's C: has only ~3 GB free).
+     then `del C:\lo.msi` (the VM's C: has only ~3 GB free) and, on the host,
+     `MSYS_NO_PATHCONV=1 docker exec winarena-prep rm /data/lo.msi`.
    - **The WAA server crashes on start** (`ImportError: DLL load failed while importing win32ui`):
      pywin32 312 no longer ships `mfc140u.dll`. Pin 306:
      ```

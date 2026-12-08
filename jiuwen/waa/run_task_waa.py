@@ -24,7 +24,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
+import sys
 import time
 import uuid
 
@@ -122,11 +124,16 @@ def run_agent(args: argparse.Namespace, instruction: str, results_dir: str) -> i
            "--results-dir", results_dir, *args.agent_args]
     with open(os.path.join(results_dir, "agent.log"), "w", encoding="utf-8") as log:
         proc = subprocess.Popen(cmd, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT,
-                                env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                                start_new_session=os.name != "nt")  # its own process group, to kill as one
         try:
             return proc.wait(timeout=args.time_budget or None)
         except subprocess.TimeoutExpired:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            else:
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
             print(f"Agent stopped at the {args.time_budget:.0f}s time budget.", flush=True)
             return -1
 
@@ -142,7 +149,7 @@ def main() -> None:
     p.add_argument("--cpus", type=int, default=8)
     p.add_argument("--boot-timeout", type=float, default=900)
     p.add_argument("--keep", action="store_true", help="leave the container running afterwards")
-    p.add_argument("--agent-python", default=os.path.join(REPO_ROOT, ".venv", "Scripts", "python.exe"))
+    p.add_argument("--agent-python", default=sys.executable, help="default: the Python running this script")
     p.add_argument("--time-budget", type=float, default=0, help="seconds for the agent; 0 = no limit")
     p.add_argument("--tag", default="", help="appended to the results folder name")
     args, args.agent_args = p.parse_known_args()  # the rest go to agent_waa.py (--max-gui-steps, --no-auto-observe, ...)

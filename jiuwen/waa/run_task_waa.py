@@ -13,7 +13,7 @@ evaluate (env_cmd.py; FAIL first if the agent declared the task infeasible) -> r
     .venv\\Scripts\\python.exe -m jiuwen.waa.run_task_waa --storage D:\\waa\\storage notepad/<task_id>
 
 Unknown flags go to agent_waa.py (--max-gui-steps 50, --no-auto-observe, ...).
-Results: results\\waa\\<domain>_<id8>[_<tag>]\\ (result.json, agent.log, trajectory.jsonl, settings.json).
+Results: results\\waa\\<domain>_<task_id>[_<tag>]\\ (result.json, agent.log, trajectory.jsonl, settings.json).
 
 --smoke runs the whole pipe without a model: it drives the VM through
 WindowsBackend (screen size, screenshot, window list, foreground window) and
@@ -106,6 +106,12 @@ def smoke(url: str, results_dir: str) -> None:
         print("activate top window:", backend.activate(windows[0].window_id), flush=True)
 
 
+def result_dir_name(task: str, tag: str = "") -> str:
+    """<domain>_<task_id>[_<tag>]: the whole id, since variants share a prefix (...-WOS and ...-2-WOS)."""
+    domain, task_id = task.split("/")
+    return f"{domain}_{task_id}" + (f"_{tag}" if tag else "")
+
+
 def run_agent(args: argparse.Namespace, instruction: str, results_dir: str) -> int:
     """The agent child (agent_waa.py) in .venv, as run_common.run_agent_child does for OSWorld."""
     instruction_file = os.path.join(results_dir, "instruction.txt")
@@ -148,7 +154,7 @@ def main() -> None:
     url = f"http://localhost:{args.guest_port}"
     domain, task_id = args.task.split("/")
     results_dir = os.path.join(REPO_ROOT, "results", "waa",
-                               f"{domain}_{task_id[:8]}" + (f"_{args.tag}" if args.tag else ""))
+                               result_dir_name(args.task, args.tag))
     os.makedirs(results_dir, exist_ok=True)
     marker = os.path.join(results_dir, MARKER_NAME)
     if os.path.exists(marker):

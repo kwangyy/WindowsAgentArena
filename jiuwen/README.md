@@ -45,6 +45,15 @@ container with WAA's own `desktop_env` (`jiuwen/waa/env_cmd.py`); the agent runs
 .venv\Scripts\python.exe -m pytest tests
 ```
 
-Results go to `results\waa\<domain>_<id8>[_<tag>]\`. Agent flags pass through
+Batch (resumable: rerun the same command to continue and retry errors; summary in `results\waa\summary_<tag>.json`):
+
+```
+.venv\Scripts\python.exe -m jiuwen.waa.run_batch --storage <storage> --tag run1 --workers 2
+.venv\Scripts\python.exe -m jiuwen.waa.run_batch --storage <storage> --tag run1 --domain vlc --limit 5
+```
+
+Each worker is one 8 GB VM; two fit a 32 GB host with WSL2 given 22 GB.
+
+Results go to `results\waa\<domain>_<task_id>[_<tag>]\`. Agent flags pass through
 (`--no-gate`, `--no-gate-binding`, `--max-gui-steps 50`, ...); `--gate` and `--gate-binding`
 are on by default, as in the OSWorld harness. Task lists: `src/win-arena-container/client/evaluation_examples_windows/test_all.json`.
